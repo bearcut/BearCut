@@ -1,6 +1,7 @@
 -  Hi, I’m @BearCut
 - Nothing to see here
-- Made it to IIT. Nobody will ask which IIT.
+-
+Made it to IIT. Nobody will ask which IIT.
 - I am finally learning git. I didnt knew I didnt knew git.
 
 <!---
