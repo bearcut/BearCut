@@ -167,7 +167,8 @@ def build_svg(
     loop_dur = num_frames / fps
     frame_pct = 100.0 / num_frames
 
-    prompt_prefix = f"{username}@{host} ~ % "
+    prompt_suffix = str(profile.get("prompt_suffix", "$ "))
+    prompt_prefix = f"{username}@{host}:~{prompt_suffix}"
     cmd1 = "fastfetch"
     cmd2 = "ls -la ~/repos"
 
@@ -280,7 +281,9 @@ def build_svg(
       font-size: {FONT_SIZE}px;
       dominant-baseline: alphabetic;
     }}
-    .title {{ fill: {theme["muted"]}; font-size: 12px; font-weight: 600; }}
+    .title {{ fill: {theme["text"]}; font-size: 12px; font-weight: 600; }}
+    .title-dim {{ fill: {theme["muted"]}; font-size: 11.5px; font-weight: 500; }}
+    .title-icon {{ fill: {theme["accent"]}; font-size: 12px; font-weight: 700; }}
     .prompt {{ fill: {theme["prompt"]}; font-weight: 600; }}
     .cmd {{ fill: {theme["cmd"]}; }}
     .text {{ fill: {theme["text"]}; }}
@@ -383,20 +386,30 @@ def build_svg(
       <rect id="cmd2-clip-rect" x="{cmd2_x:.1f}" y="{prompt2_y - 14:.1f}" width="0" height="20"/>
     </clipPath>
     <clipPath id="window-clip">
-      <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="12"/>
+      <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="6"/>
     </clipPath>
   </defs>
 
   <g clip-path="url(#window-clip)">
     <!-- Terminal body -->
-    <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="12" fill="{theme["bg"]}"/>
-    <!-- Titlebar -->
+    <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="6" fill="{theme["bg"]}"/>
+    <!-- Linux tiling/terminal titlebar -->
     <rect x="0" y="0" width="{CANVAS_W}" height="{TITLEBAR_H}" fill="{theme["titlebar"]}"/>
-    <line x1="0" y1="{TITLEBAR_H}" x2="{CANVAS_W}" y2="{TITLEBAR_H}" stroke="{theme["border"]}" stroke-width="1"/>
-    <circle cx="20" cy="{TITLEBAR_H / 2:.1f}" r="5.5" fill="{theme["dot_red"]}"/>
-    <circle cx="38" cy="{TITLEBAR_H / 2:.1f}" r="5.5" fill="{theme["dot_yellow"]}"/>
-    <circle cx="56" cy="{TITLEBAR_H / 2:.1f}" r="5.5" fill="{theme["dot_green"]}"/>
-    {_text_el(CANVAS_W / 2, TITLEBAR_H / 2 + 4, win_title, "title", anchor="middle")}
+    <!-- Left active tab merged into terminal body -->
+    <rect x="0" y="0" width="168" height="{TITLEBAR_H + 1}" fill="{theme["bg"]}"/>
+    <rect x="0" y="0" width="168" height="2.5" fill="{theme.get("wm_accent", theme["accent"])}"/>
+    <line x1="168" y1="0" x2="168" y2="{TITLEBAR_H}" stroke="{theme["border"]}" stroke-width="1"/>
+    <line x1="168" y1="{TITLEBAR_H}" x2="{CANVAS_W}" y2="{TITLEBAR_H}" stroke="{theme["border"]}" stroke-width="1"/>
+    {_text_el(16, TITLEBAR_H / 2 + 4, ">_", "title-icon", fit_chars=2)}
+    {_text_el(40, TITLEBAR_H / 2 + 4, win_title, "title")}
+    <!-- Right tab label + minimal monochrome window controls (_ □ ×) -->
+    {_text_el(CANVAS_W - 102, TITLEBAR_H / 2 + 4, "utf-8", "title-dim", anchor="end")}
+    <g stroke="{theme.get("wm_ctrl", theme["muted"])}" stroke-width="1.3" stroke-linecap="square" fill="none">
+      <line x1="{CANVAS_W - 76}" y1="{TITLEBAR_H / 2 + 3:.1f}" x2="{CANVAS_W - 66}" y2="{TITLEBAR_H / 2 + 3:.1f}"/>
+      <rect x="{CANVAS_W - 51}" y="{TITLEBAR_H / 2 - 4.5:.1f}" width="9" height="9"/>
+      <line x1="{CANVAS_W - 26}" y1="{TITLEBAR_H / 2 - 4.5:.1f}" x2="{CANVAS_W - 17}" y2="{TITLEBAR_H / 2 + 4.5:.1f}"/>
+      <line x1="{CANVAS_W - 17}" y1="{TITLEBAR_H / 2 - 4.5:.1f}" x2="{CANVAS_W - 26}" y2="{TITLEBAR_H / 2 + 4.5:.1f}"/>
+    </g>
 
     <!-- Prompt 1: fastfetch -->
     <g id="prompt-1">
@@ -440,7 +453,7 @@ def build_svg(
   </g>
 
   <!-- Crisp outer border -->
-  <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="12" fill="none" stroke="{theme["border"]}" stroke-width="1"/>
+  <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="6" fill="none" stroke="{theme["border"]}" stroke-width="1"/>
 </svg>
 """
 
