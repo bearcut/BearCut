@@ -147,6 +147,91 @@ def _compute_ls_columns(repos: list[RepoInfo]) -> tuple[dict[str, float], int]:
     )
 
 
+def _build_human_typing_keyframes(
+    name: str,
+    step_times: list[float],
+    prop: str,
+) -> tuple[str, float]:
+    """Build stepped CSS @keyframes with realistic bursts and pauses.
+
+    step_times contains cumulative timestamps (seconds) when each character appears.
+    Returns (css_text, total_duration_seconds).
+    """
+    dur = step_times[-1]
+    lines: list[str] = []
+    if prop == "width":
+        lines.append("      0.00% { width: 0.0px; }")
+        for idx, t in enumerate(step_times, start=1):
+            pct = (t / dur) * 100.0
+            lines.append(f"      {pct:.2f}% {{ width: {idx * CHAR_W:.1f}px; }}")
+        lines.append(f"      100.00% {{ width: {len(step_times) * CHAR_W:.1f}px; }}")
+    else:
+        lines.append("      0.00% { transform: translateX(0.0px); }")
+        for idx, t in enumerate(step_times, start=1):
+            pct = (t / dur) * 100.0
+            lines.append(f"      {pct:.2f}% {{ transform: translateX({idx * CHAR_W:.1f}px); }}")
+        lines.append(f"      100.00% {{ transform: translateX({len(step_times) * CHAR_W:.1f}px); }}")
+    css = f"@keyframes {name} {{\n" + "\n".join(lines) + "\n    }"
+    return css, dur
+
+
+def _render_box_prompt(
+    y1: float,
+    y2: float,
+    username: str,
+    host: str,
+    path_label: str,
+    branch: str,
+    stroke_color: str,
+) -> str:
+    """Render the user's two-line box-drawing shell prompt with crisp SVG connectors."""
+    # Line 1: ┌─[user@host]─[path]─<branch>
+    user_host = f"{username}@{host}"
+    x_conn = PAD_X + 3.0
+    x_top_end = PAD_X + 18.0
+    x_lbr1 = x_top_end + 1.0
+    x_uh = x_lbr1 + CHAR_W
+    x_rbr1 = x_uh + len(user_host) * CHAR_W
+    x_mid1_end = x_rbr1 + CHAR_W + 14.0
+    x_lbr2 = x_mid1_end + 1.0
+    x_path = x_lbr2 + CHAR_W
+    x_rbr2 = x_path + len(path_label) * CHAR_W
+    x_mid2_end = x_rbr2 + CHAR_W + 14.0
+    x_bopen = x_mid2_end + 1.0
+    x_branch = x_bopen + CHAR_W
+    x_bclose = x_branch + len(branch) * CHAR_W
+
+    # Line 2: └─[OK]> 
+    x_ok = x_top_end + 1.0
+    top_mid_y = y1 - 4.5
+    bot_mid_y = y2 - 4.5
+
+    connectors = (
+        f'<path d="M {x_top_end:.1f} {top_mid_y:.1f} L {x_conn:.1f} {top_mid_y:.1f} '
+        f'L {x_conn:.1f} {bot_mid_y:.1f} L {x_top_end:.1f} {bot_mid_y:.1f}" '
+        f'fill="none" stroke="{stroke_color}" stroke-width="1.35" stroke-linejoin="miter"/>'
+        f'<line x1="{x_rbr1 + CHAR_W + 1.0:.1f}" y1="{top_mid_y:.1f}" '
+        f'x2="{x_mid1_end:.1f}" y2="{top_mid_y:.1f}" stroke="{stroke_color}" stroke-width="1.35"/>'
+        f'<line x1="{x_rbr2 + CHAR_W + 1.0:.1f}" y1="{top_mid_y:.1f}" '
+        f'x2="{x_mid2_end:.1f}" y2="{top_mid_y:.1f}" stroke="{stroke_color}" stroke-width="1.35"/>'
+    )
+
+    elems = [
+        connectors,
+        _text_el(x_lbr1, y1, "[", "p-br", fit_chars=1),
+        _text_el(x_uh, y1, user_host, "p-user", fit_chars=len(user_host)),
+        _text_el(x_rbr1, y1, "]", "p-br", fit_chars=1),
+        _text_el(x_lbr2, y1, "[", "p-br", fit_chars=1),
+        _text_el(x_path, y1, path_label, "p-path", fit_chars=len(path_label)),
+        _text_el(x_rbr2, y1, "]", "p-br", fit_chars=1),
+        _text_el(x_bopen, y1, "<", "p-bbr", fit_chars=1),
+        _text_el(x_branch, y1, branch, "p-bname", fit_chars=len(branch)),
+        _text_el(x_bclose, y1, ">", "p-bbr", fit_chars=1),
+        _text_el(x_ok, y2, "[OK]>", "p-br", fit_chars=5),
+    ]
+    return "".join(elems)
+
+
 def build_svg(
     config: dict[str, Any],
     stats: ProfileStats,
@@ -160,6 +245,8 @@ def build_svg(
     username = profile["username"]
     host = profile.get("display_host", "github")
     win_title = profile.get("title", "zsh — ~/repos")
+    branch = profile.get("branch", "main")
+    prompt_path = profile.get("prompt_path", "~")
 
     ascii_h = int(ascii_cfg.get("height", 15))
     num_frames = int(ascii_cfg.get("num_frames", len(styled_frames)))
@@ -167,27 +254,51 @@ def build_svg(
     loop_dur = num_frames / fps
     frame_pct = 100.0 / num_frames
 
-    prompt_suffix = str(profile.get("prompt_suffix", "$ "))
-    prompt_prefix = f"{username}@{host}:~{prompt_suffix}"
     cmd1 = "fastfetch"
-    cmd2 = "ls -la ~/repos"
+    cmd2_verb = "ls"
+    cmd2_args = " -la ~/repos"
+    cmd2 = cmd2_verb + cmd2_args
 
-    # Vertical layout
-    prompt1_y = TITLEBAR_H + 30.0
-    ff_top_y = prompt1_y + 28.0
+    # Vertical layout (two-line prompt: header row + [OK]> input row)
+    p_gap = 18.0
+    p1_y1 = TITLEBAR_H + 26.0
+    p1_y2 = p1_y1 + p_gap
+    ff_top_y = p1_y2 + 28.0
     ff_block_h = (ascii_h - 1) * ASCII_LINE_H + 14.0
-    prompt2_y = ff_top_y + ff_block_h + 26.0
-    ls_total_y = prompt2_y + 26.0
+    p2_y1 = ff_top_y + ff_block_h + 22.0
+    p2_y2 = p2_y1 + p_gap
+    ls_total_y = p2_y2 + 24.0
     ls_start_y = ls_total_y + LINE_H + 2.0
     num_repos = len(stats.repos)
-    prompt3_y = ls_start_y + num_repos * LINE_H + 14.0
-    canvas_h = int(round(prompt3_y + 24.0))
+    p3_y1 = ls_start_y + num_repos * LINE_H + 14.0
+    p3_y2 = p3_y1 + p_gap
+    canvas_h = int(round(p3_y2 + 22.0))
 
-    # Horizontal positions for prompts & fastfetch right column
-    cmd1_x = PAD_X + len(prompt_prefix) * CHAR_W
-    cmd2_x = PAD_X + len(prompt_prefix) * CHAR_W
-    cmd1_w = len(cmd1) * CHAR_W
-    cmd2_w = len(cmd2) * CHAR_W
+    # Horizontal coordinate where command typing starts (after "└─[OK]> ")
+    cmd_x = PAD_X + 19.0 + 6 * CHAR_W
+    cmd2_args_x = cmd_x + len(cmd2_verb) * CHAR_W
+
+    # Non-linear human keystroke timing (cumulative seconds from start of command typing):
+    # fastfetch: quick burst "fas", slight pause before "t", brief hesitation before "fetch", quick end
+    cmd1_times = [0.06, 0.12, 0.18, 0.30, 0.56, 0.62, 0.68, 0.78, 0.85]
+    # ls -la ~/repos: quick "ls", pause before flags, pause before shifted "~" and "/"
+    cmd2_times = [
+        0.06, 0.12, 0.23, 0.42, 0.49, 0.55, 0.66,
+        0.92, 1.06, 1.19, 1.25, 1.31, 1.38, 1.46,
+    ]
+    t1_start = 0.18
+    type_w1_css, cmd1_dur = _build_human_typing_keyframes("type-w1", cmd1_times, "width")
+    move_c1_css, _ = _build_human_typing_keyframes("move-c1", cmd1_times, "x")
+    t_c1_hide = t1_start + cmd1_dur + 0.14
+    t_ff_in = t_c1_hide + 0.14  # ~1.31s
+
+    t_p2_in = t_ff_in + 0.80    # ~2.11s
+    t2_start = t_p2_in + 0.24   # ~2.35s
+    type_w2_css, cmd2_dur = _build_human_typing_keyframes("type-w2", cmd2_times, "width")
+    move_c2_css, _ = _build_human_typing_keyframes("move-c2", cmd2_times, "x")
+    t_c2_hide = t2_start + cmd2_dur + 0.15
+    t_ls_start = t_c2_hide + 0.13
+    t_p3_in = t_ls_start + (num_repos + 1) * 0.06 + 0.22
 
     ascii_w_chars = int(ascii_cfg.get("width", 32))
     ff_key_x = PAD_X + ascii_w_chars * CHAR_W + 28.0
@@ -245,13 +356,13 @@ def build_svg(
     cols, max_desc_chars = _compute_ls_columns(stats.repos)
     name_col_chars = int(cols["name_col_chars"])
     ls_rows_svg: list[str] = [
-        f'<g class="ls-row" style="animation-delay: 3.50s">'
+        f'<g class="ls-row" style="animation-delay: {t_ls_start:.2f}s">'
         f'{_text_el(PAD_X, ls_total_y, f"total {num_repos}", "muted", fit_chars=len(f"total {num_repos}"))}'
         f"</g>"
     ]
     for i, repo in enumerate(stats.repos):
         ry = ls_start_y + i * LINE_H
-        delay = 3.56 + i * 0.06
+        delay = t_ls_start + 0.06 + i * 0.06
         disp_name = truncate_text(repo.name, name_col_chars - 1) + "/"
         stars_str = f"★{repo.stars}"
         desc_text = f"# {truncate_text(repo.description, max_desc_chars)}" if repo.description else ""
@@ -284,8 +395,13 @@ def build_svg(
     .title {{ fill: {theme["text"]}; font-size: 12px; font-weight: 600; }}
     .title-dim {{ fill: {theme["muted"]}; font-size: 11.5px; font-weight: 500; }}
     .title-icon {{ fill: {theme["accent"]}; font-size: 12px; font-weight: 700; }}
-    .prompt {{ fill: {theme["prompt"]}; font-weight: 600; }}
+    .p-br {{ fill: {theme["prompt"]}; font-weight: 600; }}
+    .p-user {{ fill: {theme.get("prompt_user", theme["accent"])}; font-weight: 600; }}
+    .p-path {{ fill: {theme.get("prompt_path", theme["text"])}; font-weight: 600; }}
+    .p-bbr {{ fill: {theme.get("prompt_branch_br", theme["lang"])}; font-weight: 600; }}
+    .p-bname {{ fill: {theme.get("prompt_branch", theme["dir"])}; font-weight: 600; }}
     .cmd {{ fill: {theme["cmd"]}; }}
+    .cmd-verb {{ fill: {theme.get("cmd_verb", theme["prompt"])}; font-weight: 700; }}
     .text {{ fill: {theme["text"]}; }}
     .muted {{ fill: {theme["muted"]}; }}
     .ff-head {{ fill: {theme["accent"]}; font-weight: 700; }}
@@ -296,7 +412,7 @@ def build_svg(
     .date {{ fill: {theme["date"]}; }}
     .dir {{ fill: {theme["dir"]}; font-weight: 600; }}
     .desc {{ fill: {theme["desc"]}; }}
-    .cursor {{ fill: {theme["cursor"]}; }}
+    .cursor {{ fill: none; stroke: {theme["cursor"]}; stroke-width: 1.4; }}
     .ascii {{ font-size: {FONT_SIZE}px; }}
     .ab {{ fill: {theme["ascii_back"]}; }}
     .af {{ fill: {theme["ascii_front"]}; }}
@@ -324,46 +440,34 @@ def build_svg(
       0%, 49% {{ opacity: 1; }}
       50%, 100% {{ opacity: 0; }}
     }}
-    @keyframes type-w1 {{
-      0% {{ width: 0px; }}
-      100% {{ width: {cmd1_w:.1f}px; }}
-    }}
-    @keyframes move-c1 {{
-      0% {{ transform: translateX(0px); }}
-      100% {{ transform: translateX({cmd1_w:.1f}px); }}
-    }}
-    @keyframes type-w2 {{
-      0% {{ width: 0px; }}
-      100% {{ width: {cmd2_w:.1f}px; }}
-    }}
-    @keyframes move-c2 {{
-      0% {{ transform: translateX(0px); }}
-      100% {{ transform: translateX({cmd2_w:.1f}px); }}
-    }}
+    {type_w1_css}
+    {move_c1_css}
+    {type_w2_css}
+    {move_c2_css}
 
     #cmd1-clip-rect {{
-      animation: type-w1 0.90s steps({len(cmd1)}, end) 0s 1 forwards;
+      animation: type-w1 {cmd1_dur:.2f}s step-end {t1_start:.2f}s 1 forwards;
     }}
     #cursor-1 {{
       animation:
-        move-c1 0.90s steps({len(cmd1)}, end) 0s 1 forwards,
-        snap-out 0.01s step-end 1.00s 1 forwards;
+        move-c1 {cmd1_dur:.2f}s step-end {t1_start:.2f}s 1 forwards,
+        snap-out 0.01s step-end {t_c1_hide:.2f}s 1 forwards;
     }}
     #fastfetch-output {{
       opacity: 0;
-      animation: snap-in 0.01s step-end 1.10s 1 forwards;
+      animation: snap-in 0.01s step-end {t_ff_in:.2f}s 1 forwards;
     }}
     #prompt-2 {{
       opacity: 0;
-      animation: snap-in 0.01s step-end 2.00s 1 forwards;
+      animation: snap-in 0.01s step-end {t_p2_in:.2f}s 1 forwards;
     }}
     #cmd2-clip-rect {{
-      animation: type-w2 1.20s steps({len(cmd2)}, end) 2.10s 1 forwards;
+      animation: type-w2 {cmd2_dur:.2f}s step-end {t2_start:.2f}s 1 forwards;
     }}
     #cursor-2 {{
       animation:
-        move-c2 1.20s steps({len(cmd2)}, end) 2.10s 1 forwards,
-        snap-out 0.01s step-end 3.40s 1 forwards;
+        move-c2 {cmd2_dur:.2f}s step-end {t2_start:.2f}s 1 forwards,
+        snap-out 0.01s step-end {t_c2_hide:.2f}s 1 forwards;
     }}
     .ls-row {{
       opacity: 0;
@@ -371,19 +475,19 @@ def build_svg(
     }}
     #prompt-3 {{
       opacity: 0;
-      animation: snap-in 0.01s step-end 4.10s 1 forwards;
+      animation: snap-in 0.01s step-end {t_p3_in:.2f}s 1 forwards;
     }}
     #cursor-3 {{
-      animation: blink 1.0s step-end 4.10s infinite;
+      animation: blink 1.0s step-end {t_p3_in:.2f}s infinite;
     }}
   </style>
 
   <defs>
     <clipPath id="cmd1-clip">
-      <rect id="cmd1-clip-rect" x="{cmd1_x:.1f}" y="{prompt1_y - 14:.1f}" width="0" height="20"/>
+      <rect id="cmd1-clip-rect" x="{cmd_x:.1f}" y="{p1_y2 - 14:.1f}" width="0" height="20"/>
     </clipPath>
     <clipPath id="cmd2-clip">
-      <rect id="cmd2-clip-rect" x="{cmd2_x:.1f}" y="{prompt2_y - 14:.1f}" width="0" height="20"/>
+      <rect id="cmd2-clip-rect" x="{cmd_x:.1f}" y="{p2_y2 - 14:.1f}" width="0" height="20"/>
     </clipPath>
     <clipPath id="window-clip">
       <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="6"/>
@@ -413,11 +517,11 @@ def build_svg(
 
     <!-- Prompt 1: fastfetch -->
     <g id="prompt-1">
-      {_text_el(PAD_X, prompt1_y, prompt_prefix, "prompt", space_preserve=True, fit_chars=len(prompt_prefix))}
+      {_render_box_prompt(p1_y1, p1_y2, username, host, prompt_path, branch, theme["prompt"])}
       <g clip-path="url(#cmd1-clip)">
-        {_text_el(cmd1_x, prompt1_y, cmd1, "cmd", space_preserve=True, fit_chars=len(cmd1))}
+        {_text_el(cmd_x, p1_y2, cmd1, "cmd-verb", space_preserve=True, fit_chars=len(cmd1))}
       </g>
-      <rect id="cursor-1" class="cursor" x="{cmd1_x:.1f}" y="{prompt1_y - 12:.1f}" width="{CHAR_W:.1f}" height="15" rx="1"/>
+      <rect id="cursor-1" class="cursor" x="{cmd_x + 0.7:.1f}" y="{p1_y2 - 11.5:.1f}" width="{CHAR_W - 1.0:.1f}" height="14"/>
     </g>
 
     <!-- fastfetch output (ASCII animation + live stats) -->
@@ -433,11 +537,12 @@ def build_svg(
 
     <!-- Prompt 2: ls -la ~/repos -->
     <g id="prompt-2">
-      {_text_el(PAD_X, prompt2_y, prompt_prefix, "prompt", space_preserve=True, fit_chars=len(prompt_prefix))}
+      {_render_box_prompt(p2_y1, p2_y2, username, host, prompt_path, branch, theme["prompt"])}
       <g clip-path="url(#cmd2-clip)">
-        {_text_el(cmd2_x, prompt2_y, cmd2, "cmd", space_preserve=True, fit_chars=len(cmd2))}
+        {_text_el(cmd_x, p2_y2, cmd2_verb, "cmd-verb", space_preserve=True, fit_chars=len(cmd2_verb))}
+        {_text_el(cmd2_args_x, p2_y2, cmd2_args, "cmd", space_preserve=True, fit_chars=len(cmd2_args))}
       </g>
-      <rect id="cursor-2" class="cursor" x="{cmd2_x:.1f}" y="{prompt2_y - 12:.1f}" width="{CHAR_W:.1f}" height="15" rx="1"/>
+      <rect id="cursor-2" class="cursor" x="{cmd_x + 0.7:.1f}" y="{p2_y2 - 11.5:.1f}" width="{CHAR_W - 1.0:.1f}" height="14"/>
     </g>
 
     <!-- ls -la output -->
@@ -447,8 +552,8 @@ def build_svg(
 
     <!-- Prompt 3: idle blinking prompt -->
     <g id="prompt-3">
-      {_text_el(PAD_X, prompt3_y, prompt_prefix, "prompt", space_preserve=True, fit_chars=len(prompt_prefix))}
-      <rect id="cursor-3" class="cursor" x="{cmd1_x:.1f}" y="{prompt3_y - 12:.1f}" width="{CHAR_W:.1f}" height="15" rx="1"/>
+      {_render_box_prompt(p3_y1, p3_y2, username, host, "~/repos", branch, theme["prompt"])}
+      <rect id="cursor-3" class="cursor" x="{cmd_x + 0.7:.1f}" y="{p3_y2 - 11.5:.1f}" width="{CHAR_W - 1.0:.1f}" height="14"/>
     </g>
   </g>
 
