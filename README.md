@@ -10,6 +10,7 @@
 <p align="center">
   <code>~/repos:</code>&nbsp;
   <a href="https://github.com/bearcut/GLaDOS"><b>GLaDOS/</b></a> ·
+  <a href="https://github.com/shivprasadkivade/AcousticTap"><b>AcousticTap/</b></a> ·
   <a href="https://github.com/bearcut/iml-project"><b>iml-project/</b></a> ·
   <a href="https://github.com/bearcut/omen-ry"><b>omen-ry/</b></a> ·
   <a href="https://github.com/bearcut/A-mazing"><b>A-mazing/</b></a> ·
