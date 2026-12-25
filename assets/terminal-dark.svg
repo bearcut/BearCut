@@ -168,7 +168,7 @@
     #cursor-2 {
       animation:
         move-c2 1.46s step-end 2.35s 1 forwards,
-        snap-out 0.01s step-end 3.96s 1 forwards;
+        snap-out 0.01s step-end 3.95s 1 forwards;
     }
     .ls-row {
       opacity: 0;

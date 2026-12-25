@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import tomllib
@@ -28,6 +29,50 @@ ASCII_LINE_H = 16.5
 
 REPO_BAR_START = "<!-- REPO_BAR:START -->"
 REPO_BAR_END = "<!-- REPO_BAR:END -->"
+TYPING_PROFILE_PATH = Path(__file__).resolve().parent / "typing_profile.json"
+
+DEFAULT_TYPING = {
+    "fastfetch": {
+        "times": [0.06, 0.12, 0.18, 0.30, 0.56, 0.62, 0.68, 0.78, 0.85],
+        "enter_delay": 0.28,
+    },
+    "ls -la ~/repos": {
+        "times": [
+            0.06, 0.12, 0.23, 0.42, 0.49, 0.55, 0.66,
+            0.92, 1.06, 1.19, 1.25, 1.31, 1.38, 1.46,
+        ],
+        "enter_delay": 0.28,
+    },
+}
+
+
+def _load_typing_timings(cmd: str) -> tuple[list[float], float]:
+    """Load recorded keystroke timings from scripts/typing_profile.json, else defaults."""
+    fallback = DEFAULT_TYPING[cmd]
+    if TYPING_PROFILE_PATH.exists():
+        try:
+            data = json.loads(TYPING_PROFILE_PATH.read_text(encoding="utf-8"))
+            entry = data.get(cmd)
+            if isinstance(entry, dict):
+                times = [float(t) for t in entry.get("times", [])]
+                enter_delay = float(entry.get("enter_delay", fallback["enter_delay"]))
+                if len(times) == len(cmd) and all(b > a for a, b in zip(times, times[1:])):
+                    return times, max(0.05, enter_delay)
+                if len(times) == len(cmd) and all(b >= a for a, b in zip(times, times[1:])):
+                    fixed: list[float] = []
+                    for t in times:
+                        fixed.append(t if not fixed or t > fixed[-1] else fixed[-1] + 0.005)
+                    return fixed, max(0.05, enter_delay)
+                print(
+                    f"[generate_terminal] Ignoring invalid typing profile entry for {cmd!r}.",
+                    file=sys.stderr,
+                )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            print(
+                f"[generate_terminal] Could not read typing_profile.json ({exc}); using defaults.",
+                file=sys.stderr,
+            )
+    return list(fallback["times"]), float(fallback["enter_delay"])
 
 
 def _esc(text: str) -> str:
@@ -278,26 +323,22 @@ def build_svg(
     cmd_x = PAD_X + 19.0 + 6 * CHAR_W
     cmd2_args_x = cmd_x + len(cmd2_verb) * CHAR_W
 
-    # Non-linear human keystroke timing (cumulative seconds from start of command typing):
-    # fastfetch: quick burst "fas", slight pause before "t", brief hesitation before "fetch", quick end
-    cmd1_times = [0.06, 0.12, 0.18, 0.30, 0.56, 0.62, 0.68, 0.78, 0.85]
-    # ls -la ~/repos: quick "ls", pause before flags, pause before shifted "~" and "/"
-    cmd2_times = [
-        0.06, 0.12, 0.23, 0.42, 0.49, 0.55, 0.66,
-        0.92, 1.06, 1.19, 1.25, 1.31, 1.38, 1.46,
-    ]
+    # Load real recorded keystroke timings from scripts/typing_profile.json (if present).
+    cmd1_times, cmd1_enter = _load_typing_timings(cmd1)
+    cmd2_times, cmd2_enter = _load_typing_timings(cmd2)
+
     t1_start = 0.18
     type_w1_css, cmd1_dur = _build_human_typing_keyframes("type-w1", cmd1_times, "width")
     move_c1_css, _ = _build_human_typing_keyframes("move-c1", cmd1_times, "x")
-    t_c1_hide = t1_start + cmd1_dur + 0.14
-    t_ff_in = t_c1_hide + 0.14  # ~1.31s
+    t_c1_hide = t1_start + cmd1_dur + cmd1_enter * 0.5
+    t_ff_in = t1_start + cmd1_dur + cmd1_enter
 
-    t_p2_in = t_ff_in + 0.80    # ~2.11s
-    t2_start = t_p2_in + 0.24   # ~2.35s
+    t_p2_in = t_ff_in + 0.80
+    t2_start = t_p2_in + 0.24
     type_w2_css, cmd2_dur = _build_human_typing_keyframes("type-w2", cmd2_times, "width")
     move_c2_css, _ = _build_human_typing_keyframes("move-c2", cmd2_times, "x")
-    t_c2_hide = t2_start + cmd2_dur + 0.15
-    t_ls_start = t_c2_hide + 0.13
+    t_c2_hide = t2_start + cmd2_dur + cmd2_enter * 0.5
+    t_ls_start = t2_start + cmd2_dur + cmd2_enter
     t_p3_in = t_ls_start + (num_repos + 1) * 0.06 + 0.22
 
     ascii_w_chars = int(ascii_cfg.get("width", 32))
