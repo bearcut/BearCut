@@ -630,7 +630,7 @@ def update_readme(readme_path: Path, repos: list[RepoInfo], username: str) -> No
         )
         if pattern.search(content):
             updated = pattern.sub(repo_bar, content, count=1)
-            readme_path.write_text(updated, encoding="utf-8")
+            readme_path.write_text(updated, encoding="utf-8", newline="\n")
             return
 
     fresh = (
@@ -643,7 +643,7 @@ def update_readme(readme_path: Path, repos: list[RepoInfo], username: str) -> No
         "</p>\n\n"
         f"{repo_bar}\n"
     )
-    readme_path.write_text(fresh, encoding="utf-8")
+    readme_path.write_text(fresh, encoding="utf-8", newline="\n")
 
 
 def main() -> int:
@@ -693,7 +693,7 @@ def main() -> int:
     for theme_name in ("dark", "light"):
         svg_text = build_svg(config, stats, themes[theme_name], styled_frames)
         out_path = assets_dir / f"terminal-{theme_name}.svg"
-        out_path.write_text(svg_text, encoding="utf-8")
+        out_path.write_text(svg_text, encoding="utf-8", newline="\n")
         size_kb = out_path.stat().st_size / 1024.0
         print(f"Wrote {out_path.relative_to(ROOT_DIR)} ({size_kb:.1f} KB)")
 

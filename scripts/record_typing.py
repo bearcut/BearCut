@@ -139,7 +139,7 @@ def main() -> int:
         return 130
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+    args.out.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"\nSaved timings to {args.out}")
 
     if args.rebuild:
