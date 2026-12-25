@@ -1,0 +1,548 @@
+"""Pure SVG animated terminal generator + README.md repo bar updater (stdlib only)."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any
+from xml.sax.saxutils import escape
+
+from ascii_math import generate_styled_frames
+from github_api import ProfileStats, RepoInfo, fetch_github_stats, truncate_text
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+FONT_STACK = (
+    'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace'
+)
+
+CANVAS_W = 840
+PAD_X = 24
+TITLEBAR_H = 34
+FONT_SIZE = 13
+CHAR_W = 7.8  # Exact 0.6em advance for crisp cross-OS alignment via textLength
+LINE_H = 19.0
+ASCII_LINE_H = 16.5
+
+REPO_BAR_START = "<!-- REPO_BAR:START -->"
+REPO_BAR_END = "<!-- REPO_BAR:END -->"
+
+
+def _esc(text: str) -> str:
+    return escape(text, {'"': "&quot;", "'": "&apos;"})
+
+
+def _text_el(
+    x: float,
+    y: float,
+    text: str,
+    cls: str = "",
+    *,
+    anchor: str = "",
+    space_preserve: bool = False,
+    fit_chars: int | None = None,
+) -> str:
+    attrs = [f'x="{x:.1f}"', f'y="{y:.1f}"']
+    if cls:
+        attrs.append(f'class="{cls}"')
+    if anchor:
+        attrs.append(f'text-anchor="{anchor}"')
+    if space_preserve:
+        attrs.append('xml:space="preserve"')
+    if fit_chars is not None and fit_chars > 0:
+        attrs.append(f'textLength="{fit_chars * CHAR_W:.1f}"')
+        attrs.append('lengthAdjust="spacing"')
+    return f'<text {" ".join(attrs)}>{_esc(text)}</text>'
+
+
+def _render_ascii_frames(
+    styled_frames: list[list[list[tuple[str, int]]]],
+    origin_x: float,
+    origin_y: float,
+    line_h: float,
+) -> str:
+    """Render each frame into compact <g class="ascii-frame"> elements."""
+    parts: list[str] = []
+    for frame_idx, grid in enumerate(styled_frames):
+        frame_lines: list[str] = []
+        for row_idx, row in enumerate(grid):
+            # Trim leading/trailing pure spaces while keeping exact x alignment.
+            first = next((i for i, (ch, _) in enumerate(row) if ch != " "), None)
+            if first is None:
+                continue
+            last = max(i for i, (ch, _) in enumerate(row) if ch != " ")
+            trimmed = row[first : last + 1]
+
+            # Group consecutive chars by tone (merge internal spaces into current run to save bytes).
+            runs: list[tuple[int, str]] = []
+            cur_tone: int | None = None
+            buf: list[str] = []
+            for ch, tone in trimmed:
+                if tone == 0:
+                    buf.append(" ")
+                    continue
+                if cur_tone is None:
+                    cur_tone = tone
+                    buf.append(ch)
+                elif tone == cur_tone:
+                    buf.append(ch)
+                else:
+                    # Flush previous run (move trailing spaces out to the next run's start or keep).
+                    runs.append((cur_tone, "".join(buf)))
+                    cur_tone = tone
+                    buf = [ch]
+            if cur_tone is not None and buf:
+                runs.append((cur_tone, "".join(buf)))
+
+            spans = "".join(
+                f'<tspan class="{"af" if tone == 2 else "ab"}">{_esc(txt)}</tspan>'
+                for tone, txt in runs
+            )
+            rx = origin_x + first * CHAR_W
+            ry = origin_y + row_idx * line_h
+            tlen = len(trimmed) * CHAR_W
+            frame_lines.append(
+                f'<text x="{rx:.1f}" y="{ry:.1f}" class="ascii" xml:space="preserve" '
+                f'textLength="{tlen:.1f}" lengthAdjust="spacing">{spans}</text>'
+            )
+
+        parts.append(f'<g class="ascii-frame f{frame_idx}">{"".join(frame_lines)}</g>')
+    return "\n      ".join(parts)
+
+
+def _format_top_langs(langs: list[tuple[str, float]]) -> str:
+    if not langs:
+        return "—"
+    return " · ".join(f"{name} {pct:.0f}%" for name, pct in langs[:3])
+
+
+def _compute_ls_columns(repos: list[RepoInfo]) -> tuple[dict[str, float], int]:
+    """Return explicit x coordinates for each ls -la column and max desc length."""
+    perm_x = float(PAD_X)  # "drwxr-xr-x" (10 chars)
+    lang_x = perm_x + 10 * CHAR_W + 14.0  # up to 9 chars
+    star_x = lang_x + 8 * CHAR_W + 14.0  # e.g. "★12" (4-5 chars)
+    date_x = star_x + 4.5 * CHAR_W + 12.0  # "Dec 20" (6 chars)
+    name_x = date_x + 6 * CHAR_W + 14.0  # repo name + "/"
+
+    max_name_chars = max((len(r.name) + 1 for r in repos), default=12)
+    # Cap displayed name column so description always gets comfortable room.
+    name_col_chars = max(14, min(24, max_name_chars))
+    desc_x = name_x + name_col_chars * CHAR_W + 16.0
+
+    right_edge = CANVAS_W - PAD_X
+    max_desc_chars = max(16, int((right_edge - desc_x) / CHAR_W) - 2)  # reserve "# "
+    return (
+        {
+            "perm": perm_x,
+            "lang": lang_x,
+            "star": star_x,
+            "date": date_x,
+            "name": name_x,
+            "desc": desc_x,
+            "name_col_chars": float(name_col_chars),
+        },
+        max_desc_chars,
+    )
+
+
+def build_svg(
+    config: dict[str, Any],
+    stats: ProfileStats,
+    theme: dict[str, Any],
+    styled_frames: list[list[list[tuple[str, int]]]],
+) -> str:
+    profile = config["profile"]
+    ff = config["fastfetch"]
+    ascii_cfg = config["ascii"]
+
+    username = profile["username"]
+    host = profile.get("display_host", "github")
+    win_title = profile.get("title", "zsh — ~/repos")
+
+    ascii_h = int(ascii_cfg.get("height", 15))
+    num_frames = int(ascii_cfg.get("num_frames", len(styled_frames)))
+    fps = float(ascii_cfg.get("fps", 10))
+    loop_dur = num_frames / fps
+    frame_pct = 100.0 / num_frames
+
+    prompt_prefix = f"{username}@{host} ~ % "
+    cmd1 = "fastfetch"
+    cmd2 = "ls -la ~/repos"
+
+    # Vertical layout
+    prompt1_y = TITLEBAR_H + 30.0
+    ff_top_y = prompt1_y + 28.0
+    ff_block_h = (ascii_h - 1) * ASCII_LINE_H + 14.0
+    prompt2_y = ff_top_y + ff_block_h + 26.0
+    ls_total_y = prompt2_y + 26.0
+    ls_start_y = ls_total_y + LINE_H + 2.0
+    num_repos = len(stats.repos)
+    prompt3_y = ls_start_y + num_repos * LINE_H + 14.0
+    canvas_h = int(round(prompt3_y + 24.0))
+
+    # Horizontal positions for prompts & fastfetch right column
+    cmd1_x = PAD_X + len(prompt_prefix) * CHAR_W
+    cmd2_x = PAD_X + len(prompt_prefix) * CHAR_W
+    cmd1_w = len(cmd1) * CHAR_W
+    cmd2_w = len(cmd2) * CHAR_W
+
+    ascii_w_chars = int(ascii_cfg.get("width", 32))
+    ff_key_x = PAD_X + ascii_w_chars * CHAR_W + 28.0
+    ff_val_x = ff_key_x + 92.0  # room for up to 10-char label + gap
+
+    # Fastfetch right-column rows
+    ff_header = ff.get("header", f"{username}@{host}")
+    ff_rows: list[tuple[str, str]] = [
+        ("OS", str(ff.get("os", "Linux"))),
+        ("Host", str(ff.get("host", "—"))),
+        ("Shell", str(ff.get("shell", "zsh"))),
+        ("Focus", str(ff.get("focus", "—"))),
+        ("Stack", str(ff.get("stack", "—"))),
+        ("Commits", f"{stats.commits_year:,} (this year)"),
+        ("Repos", f"{stats.public_repos} public  ·  ★ {stats.total_stars}"),
+        ("Top Langs", _format_top_langs(stats.top_languages)),
+        ("Last Push", stats.last_push),
+    ]
+
+    max_ff_val_chars = max(12, int((CANVAS_W - PAD_X - ff_val_x) / CHAR_W))
+    ff_sep_y = ff_top_y + 8.5
+    ff_sep_x2 = ff_key_x + max(len(ff_header), 14) * CHAR_W
+    ff_right_parts: list[str] = [
+        _text_el(ff_key_x, ff_top_y, ff_header, "ff-head", fit_chars=len(ff_header)),
+        f'<line x1="{ff_key_x:.1f}" y1="{ff_sep_y:.1f}" x2="{ff_sep_x2:.1f}" y2="{ff_sep_y:.1f}" '
+        f'stroke="{theme["border"]}" stroke-width="1.2"/>',
+    ]
+    ff_row_y = ff_top_y + 30.0
+    ff_row_step = 18.5
+    for idx, (label, val) in enumerate(ff_rows):
+        ry = ff_row_y + idx * ff_row_step
+        clipped_val = truncate_text(val, max_ff_val_chars)
+        ff_right_parts.append(
+            _text_el(ff_key_x, ry, f"{label}:", "ff-key", fit_chars=len(label) + 1)
+        )
+        ff_right_parts.append(
+            _text_el(ff_val_x, ry, clipped_val, "text", fit_chars=len(clipped_val))
+        )
+
+    # Terminal palette swatches
+    swatches: list[str] = list(theme.get("swatches", []))
+    swatch_y = ff_row_y + len(ff_rows) * ff_row_step + 10.0
+    swatch_rects = "".join(
+        f'<rect x="{ff_key_x + i * 24:.1f}" y="{swatch_y:.1f}" width="18" height="11" rx="2.5" fill="{color}"/>'
+        for i, color in enumerate(swatches[:8])
+    )
+
+    # ASCII frame delays (negative delays pre-warm the loop before fastfetch reveals at 1.1s)
+    frame_delay_css = "\n    ".join(
+        f".f{i} {{ animation-delay: {-(loop_dur - i * (loop_dur / num_frames)):.2f}s; }}"
+        for i in range(num_frames)
+    )
+
+    # ls -la rows
+    cols, max_desc_chars = _compute_ls_columns(stats.repos)
+    name_col_chars = int(cols["name_col_chars"])
+    ls_rows_svg: list[str] = [
+        f'<g class="ls-row" style="animation-delay: 3.50s">'
+        f'{_text_el(PAD_X, ls_total_y, f"total {num_repos}", "muted", fit_chars=len(f"total {num_repos}"))}'
+        f"</g>"
+    ]
+    for i, repo in enumerate(stats.repos):
+        ry = ls_start_y + i * LINE_H
+        delay = 3.56 + i * 0.06
+        disp_name = truncate_text(repo.name, name_col_chars - 1) + "/"
+        stars_str = f"★{repo.stars}"
+        desc_text = f"# {truncate_text(repo.description, max_desc_chars)}" if repo.description else ""
+        row_elems = [
+            _text_el(cols["perm"], ry, "drwxr-xr-x", "perm", fit_chars=10),
+            _text_el(cols["lang"], ry, repo.language, "lang", fit_chars=len(repo.language)),
+            _text_el(cols["star"], ry, stars_str, "star", fit_chars=len(stars_str)),
+            _text_el(cols["date"], ry, repo.pushed_at, "date", fit_chars=len(repo.pushed_at)),
+            _text_el(cols["name"], ry, disp_name, "dir", fit_chars=len(disp_name)),
+        ]
+        if desc_text:
+            row_elems.append(
+                _text_el(cols["desc"], ry, desc_text, "desc", fit_chars=len(desc_text))
+            )
+        ls_rows_svg.append(
+            f'<g class="ls-row" style="animation-delay: {delay:.2f}s">{"".join(row_elems)}</g>'
+        )
+
+    ascii_svg = _render_ascii_frames(styled_frames, float(PAD_X), ff_top_y, ASCII_LINE_H)
+
+    # Note: keep zero http(s) URLs in SVG outside the xmlns namespace attribute.
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {CANVAS_W} {canvas_h}" width="{CANVAS_W}" height="{canvas_h}" role="img" aria-label="{_esc(username)} animated terminal profile">
+  <title>{_esc(username)}@{_esc(host)} — {_esc(win_title)}</title>
+  <style>
+    text {{
+      font-family: {FONT_STACK};
+      font-size: {FONT_SIZE}px;
+      dominant-baseline: alphabetic;
+    }}
+    .title {{ fill: {theme["muted"]}; font-size: 12px; font-weight: 600; }}
+    .prompt {{ fill: {theme["prompt"]}; font-weight: 600; }}
+    .cmd {{ fill: {theme["cmd"]}; }}
+    .text {{ fill: {theme["text"]}; }}
+    .muted {{ fill: {theme["muted"]}; }}
+    .ff-head {{ fill: {theme["accent"]}; font-weight: 700; }}
+    .ff-key {{ fill: {theme["key"]}; font-weight: 600; }}
+    .perm {{ fill: {theme["perm"]}; }}
+    .lang {{ fill: {theme["lang"]}; }}
+    .star {{ fill: {theme["star"]}; }}
+    .date {{ fill: {theme["date"]}; }}
+    .dir {{ fill: {theme["dir"]}; font-weight: 600; }}
+    .desc {{ fill: {theme["desc"]}; }}
+    .cursor {{ fill: {theme["cursor"]}; }}
+    .ascii {{ font-size: {FONT_SIZE}px; }}
+    .ab {{ fill: {theme["ascii_back"]}; }}
+    .af {{ fill: {theme["ascii_front"]}; }}
+
+    @keyframes ascii-loop {{
+      0% {{ opacity: 1; }}
+      {frame_pct:.4f}% {{ opacity: 0; }}
+      100% {{ opacity: 0; }}
+    }}
+    .ascii-frame {{
+      opacity: 0;
+      animation: ascii-loop {loop_dur:.2f}s step-end infinite;
+    }}
+    {frame_delay_css}
+
+    @keyframes snap-in {{
+      0% {{ opacity: 0; }}
+      100% {{ opacity: 1; }}
+    }}
+    @keyframes snap-out {{
+      0% {{ opacity: 1; }}
+      100% {{ opacity: 0; }}
+    }}
+    @keyframes blink {{
+      0%, 49% {{ opacity: 1; }}
+      50%, 100% {{ opacity: 0; }}
+    }}
+    @keyframes type-w1 {{
+      0% {{ width: 0px; }}
+      100% {{ width: {cmd1_w:.1f}px; }}
+    }}
+    @keyframes move-c1 {{
+      0% {{ transform: translateX(0px); }}
+      100% {{ transform: translateX({cmd1_w:.1f}px); }}
+    }}
+    @keyframes type-w2 {{
+      0% {{ width: 0px; }}
+      100% {{ width: {cmd2_w:.1f}px; }}
+    }}
+    @keyframes move-c2 {{
+      0% {{ transform: translateX(0px); }}
+      100% {{ transform: translateX({cmd2_w:.1f}px); }}
+    }}
+
+    #cmd1-clip-rect {{
+      animation: type-w1 0.90s steps({len(cmd1)}, end) 0s 1 forwards;
+    }}
+    #cursor-1 {{
+      animation:
+        move-c1 0.90s steps({len(cmd1)}, end) 0s 1 forwards,
+        snap-out 0.01s step-end 1.00s 1 forwards;
+    }}
+    #fastfetch-output {{
+      opacity: 0;
+      animation: snap-in 0.01s step-end 1.10s 1 forwards;
+    }}
+    #prompt-2 {{
+      opacity: 0;
+      animation: snap-in 0.01s step-end 2.00s 1 forwards;
+    }}
+    #cmd2-clip-rect {{
+      animation: type-w2 1.20s steps({len(cmd2)}, end) 2.10s 1 forwards;
+    }}
+    #cursor-2 {{
+      animation:
+        move-c2 1.20s steps({len(cmd2)}, end) 2.10s 1 forwards,
+        snap-out 0.01s step-end 3.40s 1 forwards;
+    }}
+    .ls-row {{
+      opacity: 0;
+      animation: snap-in 0.01s step-end 1 forwards;
+    }}
+    #prompt-3 {{
+      opacity: 0;
+      animation: snap-in 0.01s step-end 4.10s 1 forwards;
+    }}
+    #cursor-3 {{
+      animation: blink 1.0s step-end 4.10s infinite;
+    }}
+  </style>
+
+  <defs>
+    <clipPath id="cmd1-clip">
+      <rect id="cmd1-clip-rect" x="{cmd1_x:.1f}" y="{prompt1_y - 14:.1f}" width="0" height="20"/>
+    </clipPath>
+    <clipPath id="cmd2-clip">
+      <rect id="cmd2-clip-rect" x="{cmd2_x:.1f}" y="{prompt2_y - 14:.1f}" width="0" height="20"/>
+    </clipPath>
+    <clipPath id="window-clip">
+      <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="12"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#window-clip)">
+    <!-- Terminal body -->
+    <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="12" fill="{theme["bg"]}"/>
+    <!-- Titlebar -->
+    <rect x="0" y="0" width="{CANVAS_W}" height="{TITLEBAR_H}" fill="{theme["titlebar"]}"/>
+    <line x1="0" y1="{TITLEBAR_H}" x2="{CANVAS_W}" y2="{TITLEBAR_H}" stroke="{theme["border"]}" stroke-width="1"/>
+    <circle cx="20" cy="{TITLEBAR_H / 2:.1f}" r="5.5" fill="{theme["dot_red"]}"/>
+    <circle cx="38" cy="{TITLEBAR_H / 2:.1f}" r="5.5" fill="{theme["dot_yellow"]}"/>
+    <circle cx="56" cy="{TITLEBAR_H / 2:.1f}" r="5.5" fill="{theme["dot_green"]}"/>
+    {_text_el(CANVAS_W / 2, TITLEBAR_H / 2 + 4, win_title, "title", anchor="middle")}
+
+    <!-- Prompt 1: fastfetch -->
+    <g id="prompt-1">
+      {_text_el(PAD_X, prompt1_y, prompt_prefix, "prompt", space_preserve=True, fit_chars=len(prompt_prefix))}
+      <g clip-path="url(#cmd1-clip)">
+        {_text_el(cmd1_x, prompt1_y, cmd1, "cmd", space_preserve=True, fit_chars=len(cmd1))}
+      </g>
+      <rect id="cursor-1" class="cursor" x="{cmd1_x:.1f}" y="{prompt1_y - 12:.1f}" width="{CHAR_W:.1f}" height="15" rx="1"/>
+    </g>
+
+    <!-- fastfetch output (ASCII animation + live stats) -->
+    <g id="fastfetch-output">
+      <g id="ascii-stage">
+      {ascii_svg}
+      </g>
+      <g id="fastfetch-info">
+        {"".join(ff_right_parts)}
+        {swatch_rects}
+      </g>
+    </g>
+
+    <!-- Prompt 2: ls -la ~/repos -->
+    <g id="prompt-2">
+      {_text_el(PAD_X, prompt2_y, prompt_prefix, "prompt", space_preserve=True, fit_chars=len(prompt_prefix))}
+      <g clip-path="url(#cmd2-clip)">
+        {_text_el(cmd2_x, prompt2_y, cmd2, "cmd", space_preserve=True, fit_chars=len(cmd2))}
+      </g>
+      <rect id="cursor-2" class="cursor" x="{cmd2_x:.1f}" y="{prompt2_y - 12:.1f}" width="{CHAR_W:.1f}" height="15" rx="1"/>
+    </g>
+
+    <!-- ls -la output -->
+    <g id="ls-output">
+      {"".join(ls_rows_svg)}
+    </g>
+
+    <!-- Prompt 3: idle blinking prompt -->
+    <g id="prompt-3">
+      {_text_el(PAD_X, prompt3_y, prompt_prefix, "prompt", space_preserve=True, fit_chars=len(prompt_prefix))}
+      <rect id="cursor-3" class="cursor" x="{cmd1_x:.1f}" y="{prompt3_y - 12:.1f}" width="{CHAR_W:.1f}" height="15" rx="1"/>
+    </g>
+  </g>
+
+  <!-- Crisp outer border -->
+  <rect x="0.5" y="0.5" width="{CANVAS_W - 1}" height="{canvas_h - 1}" rx="12" fill="none" stroke="{theme["border"]}" stroke-width="1"/>
+</svg>
+"""
+
+
+def build_repo_bar_html(repos: list[RepoInfo]) -> str:
+    links = [
+        f'<a href="{escape(repo.url, {chr(34): "&quot;"})}"><b>{escape(repo.name)}/</b></a>'
+        for repo in repos
+    ]
+    joined = " ·\n  ".join(links)
+    return (
+        f"{REPO_BAR_START}\n"
+        '<p align="center">\n'
+        "  <code>~/repos:</code>&nbsp;\n"
+        f"  {joined}\n"
+        "</p>\n"
+        f"{REPO_BAR_END}"
+    )
+
+
+def update_readme(readme_path: Path, repos: list[RepoInfo], username: str) -> None:
+    repo_bar = build_repo_bar_html(repos)
+    if readme_path.exists():
+        content = readme_path.read_text(encoding="utf-8")
+        pattern = re.compile(
+            rf"{re.escape(REPO_BAR_START)}.*?{re.escape(REPO_BAR_END)}",
+            re.DOTALL,
+        )
+        if pattern.search(content):
+            updated = pattern.sub(repo_bar, content, count=1)
+            readme_path.write_text(updated, encoding="utf-8")
+            return
+
+    fresh = (
+        '<p align="center">\n'
+        "  <picture>\n"
+        '    <source media="(prefers-color-scheme: dark)" srcset="./assets/terminal-dark.svg" />\n'
+        '    <source media="(prefers-color-scheme: light)" srcset="./assets/terminal-light.svg" />\n'
+        f'    <img alt="{escape(username)} animated terminal profile" src="./assets/terminal-dark.svg" width="{CANVAS_W}" />\n'
+        "  </picture>\n"
+        "</p>\n\n"
+        f"{repo_bar}\n"
+    )
+    readme_path.write_text(fresh, encoding="utf-8")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate animated terminal profile SVGs.")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=ROOT_DIR / "config.toml",
+        help="Path to config.toml",
+    )
+    parser.add_argument(
+        "--mock",
+        action="store_true",
+        help="Use deterministic offline mock GitHub data instead of GraphQL API.",
+    )
+    args = parser.parse_args()
+
+    with args.config.open("rb") as fh:
+        config = tomllib.load(fh)
+
+    profile = config["profile"]
+    ascii_cfg = config["ascii"]
+    themes = config["themes"]
+    overrides = config.get("repo_overrides", {})
+
+    username = str(profile["username"])
+    max_repos = int(profile.get("max_repos", 6))
+    readme_path = ROOT_DIR / str(profile.get("readme_path", "README.md"))
+    assets_dir = ROOT_DIR / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+
+    stats = fetch_github_stats(
+        username=username,
+        overrides=overrides,
+        max_repos=max_repos,
+        max_desc_len=34,
+        mock=args.mock,
+    )
+
+    styled_frames = generate_styled_frames(
+        mode=str(ascii_cfg.get("mode", "lorenz")),
+        width=int(ascii_cfg.get("width", 32)),
+        height=int(ascii_cfg.get("height", 15)),
+        num_frames=int(ascii_cfg.get("num_frames", 30)),
+    )
+
+    for theme_name in ("dark", "light"):
+        svg_text = build_svg(config, stats, themes[theme_name], styled_frames)
+        out_path = assets_dir / f"terminal-{theme_name}.svg"
+        out_path.write_text(svg_text, encoding="utf-8")
+        size_kb = out_path.stat().st_size / 1024.0
+        print(f"Wrote {out_path.relative_to(ROOT_DIR)} ({size_kb:.1f} KB)")
+
+    update_readme(readme_path, stats.repos, username)
+    mode_tag = "mock" if stats.is_mock else "live"
+    print(f"Updated {readme_path.relative_to(ROOT_DIR)} ({len(stats.repos)} repos, {mode_tag})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

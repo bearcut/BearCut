@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Terminal Profile Preview — Sandbox (&lt;img&gt;)</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 32px 24px 56px;
+        font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        background: #111318;
+        color: #e6edf3;
+      }
+      header {
+        max-width: 1740px;
+        margin: 0 auto 24px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      p.note {
+        margin: 4px 0 0;
+        font-size: 13px;
+        color: #8b949e;
+      }
+      button {
+        background: #21262d;
+        color: #e6edf3;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+        padding: 8px 14px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #30363d;
+      }
+      .grid {
+        max-width: 1740px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(840px, 1fr));
+        gap: 24px;
+        align-items: start;
+      }
+      .card {
+        border-radius: 12px;
+        padding: 20px;
+        border: 1px solid #30363d;
+      }
+      .card.dark {
+        background: #010409;
+        color: #e6edf3;
+      }
+      .card.light {
+        background: #f6f8fa;
+        color: #1f2328;
+        border-color: #d0d7de;
+      }
+      .label {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        margin-bottom: 12px;
+        opacity: 0.75;
+      }
+      img {
+        display: block;
+        width: 100%;
+        max-width: 840px;
+        height: auto;
+        margin: 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>GitHub Sandbox Preview (rendered via &lt;img&gt;)</h1>
+        <p class="note">Replicates GitHub's image sandbox. Click Replay to restart the one-shot typing timeline.</p>
+      </div>
+      <button type="button" id="replay">Replay Animation</button>
+    </header>
+
+    <main class="grid">
+      <section class="card dark">
+        <div class="label">Dark Theme — ./assets/terminal-dark.svg</div>
+        <img id="img-dark" src="./assets/terminal-dark.svg" alt="Dark animated terminal preview" width="840" />
+      </section>
+
+      <section class="card light">
+        <div class="label">Light Theme — ./assets/terminal-light.svg</div>
+        <img id="img-light" src="./assets/terminal-light.svg" alt="Light animated terminal preview" width="840" />
+      </section>
+    </main>
+
+    <script>
+      document.getElementById("replay").addEventListener("click", () => {
+        const stamp = Date.now();
+        document.getElementById("img-dark").src = `./assets/terminal-dark.svg?t=${stamp}`;
+        document.getElementById("img-light").src = `./assets/terminal-light.svg?t=${stamp}`;
+      });
+    </script>
+  </body>
+</html>

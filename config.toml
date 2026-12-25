@@ -1,0 +1,89 @@
+[profile]
+username = "bearcut"
+display_host = "github"
+title = "zsh — ~/repos"
+readme_path = "README.md"
+max_repos = 6
+
+[fastfetch]
+header = "bearcut@github"
+os = "Linux / WSL2"
+host = "IIT Jodhpur"
+shell = "zsh"
+focus = "ML systems & low-latency"
+stack = "Python · Rust · C · PyTorch"
+
+[ascii]
+# Supported modes: "lorenz", "torus", "wave"
+mode = "lorenz"
+width = 32
+height = 15
+num_frames = 30
+fps = 10
+
+[repo_overrides.GLaDOS]
+description = "Sub-10ms multilingual LLM firewall"
+
+[repo_overrides.omen-ry]
+description = "3.5MB Rust RGB daemon for HP OMEN"
+
+[repo_overrides.iml-project]
+description = "12-class wearable sensor HAR"
+
+[repo_overrides.A-mazing]
+description = "C/Raylib maze & pathfinding viz"
+
+[repo_overrides.Issue-Resolution-System]
+description = "Class 12 Python + MySQL project"
+
+[themes.dark]
+bg = "#0D1117"
+titlebar = "#161B22"
+border = "#30363D"
+text = "#E6EDF3"
+muted = "#8B949E"
+dim = "#484F58"
+accent = "#00A8FF"
+accent2 = "#FF7B00"
+prompt = "#7EE787"
+key = "#58A6FF"
+cmd = "#E6EDF3"
+dir = "#58A6FF"
+perm = "#6E7681"
+lang = "#D2A8FF"
+star = "#E3B341"
+date = "#8B949E"
+desc = "#6E7681"
+cursor = "#E6EDF3"
+ascii_back = "#388BFD"
+ascii_front = "#FF7B00"
+dot_red = "#FF5F56"
+dot_yellow = "#FFBD2E"
+dot_green = "#27C93F"
+swatches = ["#484F58", "#FF7B72", "#7EE787", "#E3B341", "#58A6FF", "#D2A8FF", "#00A8FF", "#FF7B00"]
+
+[themes.light]
+bg = "#FFFFFF"
+titlebar = "#F6F8FA"
+border = "#D0D7DE"
+text = "#1F2328"
+muted = "#59636E"
+dim = "#8C959F"
+accent = "#0969DA"
+accent2 = "#BC4C00"
+prompt = "#1A7F37"
+key = "#0969DA"
+cmd = "#1F2328"
+dir = "#0969DA"
+perm = "#6E7781"
+lang = "#8250DF"
+star = "#9A6700"
+date = "#57606A"
+desc = "#6E7781"
+cursor = "#1F2328"
+ascii_back = "#54AEFF"
+ascii_front = "#D16100"
+dot_red = "#FF5F56"
+dot_yellow = "#FFBD2E"
+dot_green = "#27C93F"
+swatches = ["#57606A", "#CF222E", "#1A7F37", "#9A6700", "#0969DA", "#8250DF", "#1B7C83", "#BC4C00"]
