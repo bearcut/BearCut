@@ -4,6 +4,7 @@ display_host = "github"
 title = "zsh — ~/repos"
 branch = "main"
 prompt_path = "~"
+typing_speed = 2.0
 readme_path = "README.md"
 max_repos = 6
 

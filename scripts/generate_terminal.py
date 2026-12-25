@@ -324,22 +324,28 @@ def build_svg(
     cmd2_args_x = cmd_x + len(cmd2_verb) * CHAR_W
 
     # Load real recorded keystroke timings from scripts/typing_profile.json (if present).
-    cmd1_times, cmd1_enter = _load_typing_timings(cmd1)
-    cmd2_times, cmd2_enter = _load_typing_timings(cmd2)
+    typing_speed = max(0.25, float(profile.get("typing_speed", 1.0)))
+    cmd1_times_raw, cmd1_enter_raw = _load_typing_timings(cmd1)
+    cmd2_times_raw, cmd2_enter_raw = _load_typing_timings(cmd2)
 
-    t1_start = 0.18
+    cmd1_times = [round(t / typing_speed, 3) for t in cmd1_times_raw]
+    cmd1_enter = max(0.08, round(cmd1_enter_raw / typing_speed, 3))
+    cmd2_times = [round(t / typing_speed, 3) for t in cmd2_times_raw]
+    cmd2_enter = max(0.08, round(cmd2_enter_raw / typing_speed, 3))
+
+    t1_start = 0.15
     type_w1_css, cmd1_dur = _build_human_typing_keyframes("type-w1", cmd1_times, "width")
     move_c1_css, _ = _build_human_typing_keyframes("move-c1", cmd1_times, "x")
     t_c1_hide = t1_start + cmd1_dur + cmd1_enter * 0.5
     t_ff_in = t1_start + cmd1_dur + cmd1_enter
 
-    t_p2_in = t_ff_in + 0.80
-    t2_start = t_p2_in + 0.24
+    t_p2_in = t_ff_in + 0.55
+    t2_start = t_p2_in + 0.18
     type_w2_css, cmd2_dur = _build_human_typing_keyframes("type-w2", cmd2_times, "width")
     move_c2_css, _ = _build_human_typing_keyframes("move-c2", cmd2_times, "x")
     t_c2_hide = t2_start + cmd2_dur + cmd2_enter * 0.5
     t_ls_start = t2_start + cmd2_dur + cmd2_enter
-    t_p3_in = t_ls_start + (num_repos + 1) * 0.06 + 0.22
+    t_p3_in = t_ls_start + (num_repos + 1) * 0.06 + 0.18
 
     ascii_w_chars = int(ascii_cfg.get("width", 32))
     ff_key_x = PAD_X + ascii_w_chars * CHAR_W + 28.0

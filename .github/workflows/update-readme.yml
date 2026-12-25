@@ -33,6 +33,7 @@ jobs:
       - name: Generate terminal SVGs and update README
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PYTHONDONTWRITEBYTECODE: "1"
         run: python scripts/generate_terminal.py
 
       - name: Commit and push if changed
@@ -45,5 +46,4 @@ jobs:
             exit 0
           fi
           git commit -m "chore: update animated terminal profile"
-          git pull --rebase origin main
-          git push
+          git push origin HEAD:main || (git fetch origin main && git rebase --autostash origin/main && git push origin HEAD:main)
