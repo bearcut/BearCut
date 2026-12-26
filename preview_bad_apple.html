@@ -101,7 +101,7 @@
     <header>
       <div>
         <h1>Bad Apple Pure SVG Sandbox Preview (&lt;img&gt;)</h1>
-        <p class="meta">0.0–5.0s bare GitHub README &middot; 5.0–6.6s flying letters &middot; 6.6–36.6s Bad Apple ASCII &middot; 36.6–38.2s return to bare README</p>
+        <p class="meta">0.0–5.0s bare GitHub README &middot; 5.0–6.6s flying letters &middot; 6.6–46.2s Bad Apple ASCII (1.4s–41.0s of video) &middot; 46.2–47.8s return</p>
       </div>
       <div class="controls">
         <span class="timer" id="timer">t = 0.0s (bare README)</span>
@@ -126,8 +126,8 @@
       function phase(t) {
         if (t < 5.0) return "bare README";
         if (t < 6.6) return "flying in";
-        if (t < 36.6) return "Bad Apple ASCII";
-        if (t < 38.2) return "flying back";
+        if (t < 46.2) return "Bad Apple ASCII";
+        if (t < 47.8) return "flying back";
         return "settled bare README";
       }
       function tick() {

@@ -21,19 +21,19 @@ transition_out = 1.6
 [ascii]
 # Backend: "auto" (prefers chafa -> jp2a -> ffmpeg), "chafa", "jp2a", or "ffmpeg"
 backend = "auto"
-start = 0.0
-duration = 30.0
+start = 1.4
+duration = 39.6
 fps = 8
 cols = 64
 rows = 24
 # Ramp presets: "classic", "minimal", "dense", "blocks" — or any custom string (dark->light)
-ramp = "classic"
-contrast = 1.25
+ramp = "minimal"
+contrast = 1.6
 gamma = 1.0
 # Set >= 0 (e.g. 0.5) for crisp hard B/W silhouette cutoff; -1 disables
 threshold = -1.0
 # Sobel edge boost (0.0 disables, 0.25-0.6 sharpens contours)
-edge_boost = 0.25
+edge_boost = 0.2
 # Dithering: "none", "bayer", or "floyd"
 dither = "none"
 
