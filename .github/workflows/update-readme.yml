@@ -1,15 +1,17 @@
 name: Update Animated Terminal Profile
 
 on:
-  schedule:
-    - cron: "0 */2 * * *"
+  # Paused while Bad Apple README is live on main so the bot doesn't overwrite README.md.
+  # Uncomment schedule/push when switching back to the animated terminal profile.
+  # schedule:
+  #   - cron: "0 */2 * * *"
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "config.toml"
-      - "scripts/**"
+  # push:
+  #   branches:
+  #     - main
+  #   paths:
+  #     - "config.toml"
+  #     - "scripts/**"
 
 permissions:
   contents: write
