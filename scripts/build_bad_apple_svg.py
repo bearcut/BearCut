@@ -578,8 +578,8 @@ def _render_ascii_frame_group(
     if is_final_hold:
         return f'<g>{"".join(rows_svg)}</g>'
     if repeat == 1:
-        return f'<g style="animation-delay:{delay:.2f}s">{"".join(rows_svg)}</g>'
-    return f'<g style="animation-delay:{delay:.2f}s;animation-duration:{dur:.2f}s">{"".join(rows_svg)}</g>'
+        return f'<g style="animation-delay:{delay:.3f}s">{"".join(rows_svg)}</g>'
+    return f'<g style="animation-delay:{delay:.3f}s;animation-duration:{dur:.3f}s">{"".join(rows_svg)}</g>'
 
 
 def _render_bare_layer(
@@ -727,11 +727,12 @@ def build_svg(
     merged = _merge_identical_frames(frames)
     ba_parts: list[str] = []
     cur_t = t_ba_start
-    base_frame_dur = 1.0 / float(fps)
+    # Slight overlap (2ms) prevents blank 1-tick flashes across 60Hz VSync frame boundaries.
+    base_frame_dur = 1.0 / float(fps) + 0.002
     for fr, repeat in merged:
-        fdur = repeat * base_frame_dur
+        fdur = repeat / float(fps)
         ba_parts.append(
-            _render_ascii_frame_group(fr, origin_x, origin_y, ascii_char_w, ascii_line_h, cur_t, fdur, repeat=repeat)
+            _render_ascii_frame_group(fr, origin_x, origin_y, ascii_char_w, ascii_line_h, cur_t, fdur + 0.002, repeat=repeat)
         )
         cur_t += fdur
 

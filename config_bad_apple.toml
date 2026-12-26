@@ -23,7 +23,7 @@ transition_out = 1.6
 backend = "auto"
 start = 1.4
 duration = 39.6
-fps = 8
+fps = 16
 cols = 64
 rows = 24
 # Ramp presets: "classic", "minimal", "dense", "blocks" — or any custom string (dark->light)
