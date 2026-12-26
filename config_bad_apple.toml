@@ -1,0 +1,54 @@
+# Editable configuration for the Bad Apple Pure SVG profile README (feat/bad-apple)
+# Change any heading/bullet text here and re-run scripts/build_bad_apple_svg.py.
+
+[readme]
+heading = "Hi there"
+wave = true
+lines = [
+  "- I'm @bearcut",
+  "- I'm interested in systems & ML",
+  "- I'm currently learning Rust & compilers",
+  "- I'm looking to collaborate on open source",
+  "- How to reach me: github.com/bearcut",
+]
+footer = ""
+
+[animation]
+intro_hold = 5.0
+transition_in = 1.6
+transition_out = 1.6
+
+[ascii]
+# Backend: "auto" (prefers chafa -> jp2a -> ffmpeg), "chafa", "jp2a", or "ffmpeg"
+backend = "auto"
+start = 0.0
+duration = 30.0
+fps = 8
+cols = 64
+rows = 24
+# Ramp presets: "classic", "minimal", "dense", "blocks" — or any custom string (dark->light)
+ramp = "classic"
+contrast = 1.25
+gamma = 1.0
+# Set >= 0 (e.g. 0.5) for crisp hard B/W silhouette cutoff; -1 disables
+threshold = -1.0
+# Sobel edge boost (0.0 disables, 0.25-0.6 sharpens contours)
+edge_boost = 0.25
+# Dithering: "none", "bayer", or "floyd"
+dither = "none"
+
+[themes.dark]
+bg = "#0D1117"
+text = "#E6EDF3"
+muted = "#8B949E"
+rule = "#30363D"
+ascii = "#E6EDF3"
+ascii_accent = "#58A6FF"
+
+[themes.light]
+bg = "#FFFFFF"
+text = "#1F2328"
+muted = "#656D76"
+rule = "#D0D7DE"
+ascii = "#1F2328"
+ascii_accent = "#0969DA"

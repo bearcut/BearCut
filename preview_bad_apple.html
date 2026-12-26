@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bad Apple Pure SVG Preview — Sandbox (&lt;img&gt;)</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 28px 24px 56px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        background: #010409;
+        color: #e6edf3;
+      }
+      header {
+        max-width: 1740px;
+        margin: 0 auto 20px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .meta {
+        margin: 4px 0 0;
+        font-size: 13px;
+        color: #8b949e;
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .timer {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 13px;
+        color: #58a6ff;
+        padding: 6px 10px;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+        background: #0d1117;
+      }
+      button {
+        background: #21262d;
+        color: #e6edf3;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+        padding: 8px 14px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #30363d;
+      }
+      .grid {
+        max-width: 1740px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(840px, 1fr));
+        gap: 24px;
+      }
+      .card {
+        border-radius: 10px;
+        padding: 18px;
+        border: 1px solid #30363d;
+      }
+      .card.dark {
+        background: #0d1117;
+      }
+      .card.light {
+        background: #ffffff;
+        color: #1f2328;
+        border-color: #d0d7de;
+      }
+      .label {
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        margin-bottom: 10px;
+        opacity: 0.65;
+      }
+      img {
+        display: block;
+        width: 100%;
+        max-width: 840px;
+        height: auto;
+        margin: 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Bad Apple Pure SVG Sandbox Preview (&lt;img&gt;)</h1>
+        <p class="meta">0.0–5.0s bare GitHub README &middot; 5.0–6.6s flying letters &middot; 6.6–36.6s Bad Apple ASCII &middot; 36.6–38.2s return to bare README</p>
+      </div>
+      <div class="controls">
+        <span class="timer" id="timer">t = 0.0s (bare README)</span>
+        <button type="button" id="replay">Replay</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="card dark">
+        <div class="label">Dark — ./assets/bad-apple-dark.svg</div>
+        <img id="img-dark" src="./assets/bad-apple-dark.svg" alt="Bad Apple Dark Preview" width="840" />
+      </section>
+      <section class="card light">
+        <div class="label">Light — ./assets/bad-apple-light.svg</div>
+        <img id="img-light" src="./assets/bad-apple-light.svg" alt="Bad Apple Light Preview" width="840" />
+      </section>
+    </main>
+
+    <script>
+      const timerEl = document.getElementById("timer");
+      let start = performance.now();
+      function phase(t) {
+        if (t < 5.0) return "bare README";
+        if (t < 6.6) return "flying in";
+        if (t < 36.6) return "Bad Apple ASCII";
+        if (t < 38.2) return "flying back";
+        return "settled bare README";
+      }
+      function tick() {
+        const t = (performance.now() - start) / 1000;
+        timerEl.textContent = `t = ${t.toFixed(1)}s (${phase(t)})`;
+        requestAnimationFrame(tick);
+      }
+      tick();
+      document.getElementById("replay").addEventListener("click", () => {
+        const stamp = Date.now();
+        document.getElementById("img-dark").src = `./assets/bad-apple-dark.svg?t=${stamp}`;
+        document.getElementById("img-light").src = `./assets/bad-apple-light.svg?t=${stamp}`;
+        start = performance.now();
+      });
+    </script>
+  </body>
+</html>
