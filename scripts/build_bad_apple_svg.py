@@ -50,10 +50,10 @@ RAMP_PRESETS = {
 }
 
 CANVAS_W = 840
-CANVAS_H = 440
-ASCII_FONT_SIZE = 13.0
-ASCII_CHAR_W = 7.8   # 0.6em locked advance across OSes
-ASCII_LINE_H = 15.6
+CANVAS_H = 540
+ASCII_FONT_SIZE = 12.2
+ASCII_CHAR_W = 7.32  # 0.6em locked advance across OSes
+ASCII_LINE_H = 14.2
 
 BAYER_4X4 = (
     (0, 8, 2, 10),
